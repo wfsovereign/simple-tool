@@ -1,0 +1,48 @@
+name: CI
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node: [22.18.0, 24.x]
+        include:
+          - os: ubuntu-latest
+            node: 26.x
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run check
+      - run: pnpm test
+      - run: pnpm run bench
+        if: matrix.os == 'ubuntu-latest' && matrix.node == '24.x'
+      - run: pnpm --filter wf-delete-dir-cli pack --pack-destination "${{ runner.temp }}"
+      - name: Install the tarball and verify trash recovery in an isolated XDG directory
+        if: matrix.os == 'ubuntu-latest' && matrix.node == '24.x'
+        shell: bash
+        run: |
+          sandbox=$(mktemp -d)
+          cd "$sandbox"
+          npm install --prefix "$sandbox" --ignore-scripts --no-audit --no-fund "$RUNNER_TEMP"/wf-delete-dir-cli-*.tgz
+          export HOME="$sandbox/home" XDG_DATA_HOME="$sandbox/data"
+          mkdir -p "$HOME" project/node_modules
+          echo fixture > project/node_modules/marker
+          ./node_modules/.bin/wf-dd project --json
+          test -f project/node_modules/marker
+          ./node_modules/.bin/wf-dd project --yes
+          test ! -d project/node_modules
+          grep -qx fixture "$XDG_DATA_HOME"/Trash/files/*/marker

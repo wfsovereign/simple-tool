@@ -1,0 +1,7 @@
+{
+  "files": { "includes": ["**", "!!.changeset/**/*.md", "!!**/CHANGELOG.md"] },
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "formatter": { "enabled": true, "indentStyle": "space", "lineWidth": 100 },
+  "javascript": { "formatter": { "quoteStyle": "single", "semicolons": "asNeeded" } },
+  "linter": { "enabled": true, "rules": { "preset": "recommended" } }
+}

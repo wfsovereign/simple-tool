@@ -1,33 +1,44 @@
 {
   "name": "wf-delete-dir-cli",
-  "version": "1.0.3",
-  "description": "",
-  "main": "index.js",
+  "version": "2.0.0",
+  "description": "Preview and clean dependency and build directories by exact name",
+  "type": "module",
+  "bin": {
+    "wf-dd": "bin/wf-dd"
+  },
+  "files": [
+    "bin",
+    "dist"
+  ],
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "prepack": "pnpm run build"
   },
   "author": "wfsovereign",
   "license": "ISC",
   "keywords": [
-    "node",
-    "nodejs",
-    "delete directory",
-    "delete dir",
-    "delete",
-    "dir"
+    "cli",
+    "cleanup",
+    "node_modules",
+    "disk-space"
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/wfsovereign/simple-tool/tree/master/packages/delete-dir"
-  },
-  "bin": {
-    "wf-dd": "bin/wf-dd"
+    "url": "git+https://github.com/wfsovereign/simple-tool.git",
+    "directory": "packages/delete-dir"
   },
   "engines": {
-    "node": ">=16.0.0"
+    "node": ">=22.18.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
   },
   "dependencies": {
-    "chalk": "^4.1.1",
-    "inquirer": "^8.2.0"
+    "@inquirer/core": "^10.3.2",
+    "@inquirer/prompts": "^7.10.1",
+    "commander": "^15.1.0",
+    "trash": "^10.1.1"
   }
 }

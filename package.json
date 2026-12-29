@@ -1,14 +1,25 @@
 {
-  "name": "root",
+  "name": "simple-tools",
   "private": true,
-  "scripts": {
-    "lerna:version": "lerna version",
-    "lerna:info": "lerna info",
-    "release": "lerna publish",
-    "release:package": "lerna publish from-package"
+  "type": "module",
+  "packageManager": "pnpm@11.15.1",
+  "engines": {
+    "node": ">=22.18.0"
   },
-  "workspaces": ["packages/*"],
+  "scripts": {
+    "build": "pnpm -r run build",
+    "check": "biome check . && pnpm -r run typecheck",
+    "test": "pnpm run build && vitest run",
+    "bench": "pnpm run build && node scripts/benchmark.mjs",
+    "changeset": "changeset",
+    "version-packages": "changeset version",
+    "release": "pnpm run build && changeset publish"
+  },
   "devDependencies": {
-    "lerna": "^3.22.1"
+    "@biomejs/biome": "^2.6.12",
+    "@changesets/cli": "^2.29.8",
+    "@types/node": "^22.20.0",
+    "typescript": "~5.9.3",
+    "vitest": "^4.1.0"
   }
 }
