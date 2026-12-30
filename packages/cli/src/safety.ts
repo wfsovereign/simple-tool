@@ -44,6 +44,10 @@ export interface Candidate {
   ctimeNs: bigint
 }
 
+export interface Measured extends Candidate {
+  latestChangeNs: bigint
+}
+
 export async function verify(root: string, item: Candidate) {
   const path = resolve(item.path)
   if (

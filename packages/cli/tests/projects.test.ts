@@ -276,7 +276,7 @@ it('requires a separate confirmation for an explicitly requested shared store', 
   expect(maintain).not.toHaveBeenCalled()
 })
 
-const interactive = { interactive: true, fromMenu: true, sort: 'size', idleOnly: false }
+const interactive = { interactive: true, sort: 'size', idleOnly: false }
 it('prints a Chinese summary without prompting on a pipe, and preserves JSON', async () => {
   await fixture()
   await file('dist/kept.ts', 'source', true)
@@ -320,7 +320,7 @@ it('filters idle projects, shows evidence, and applies a session-only threshold'
   expect(log).toHaveBeenCalledWith('  子模块', 'java', 'Gradle')
   expect(log).toHaveBeenCalledWith('没有符合当前阈值的闲置项目。')
   expect(select.mock.calls.at(-1)?.[0].choices).toContainEqual({
-    name: '返回主菜单',
+    name: '退出项目分析',
     value: 'back',
   })
 })
@@ -363,4 +363,26 @@ it('only trashes reviewed artifacts from selected idle projects and refreshes to
   expect(await readFile(join(first, 'src/main.ts'), 'utf8')).toBe('export {}')
   expect(await readFile(join(repo, 'java/build/output'), 'utf8')).toBe('1234')
   expect(log).toHaveBeenCalledWith(expect.stringContaining('可清理产物 8 B'))
+})
+
+it('previews and refreshes a session clean plan without reusing declined approvals', async () => {
+  await fixture()
+  const { planView } = await import('../src/cleanup-view.js')
+  const { folder } = await import('../src/navigation.js')
+  const current = await folder(repo)
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+  select.mockResolvedValueOnce('review').mockResolvedValueOnce('review').mockResolvedValue('switch')
+  confirm.mockResolvedValueOnce(false).mockImplementationOnce(async () => {
+    expect(trash).not.toHaveBeenCalled()
+    await file('src/new-code.ts')
+    return true
+  })
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const session = { base: await folder(root), current, next: 'actions' as const }
+  await planView(session)
+  expect(session.next).toBe('switch')
+  expect(confirm).toHaveBeenCalledTimes(2)
+  expect(trash).not.toHaveBeenCalled()
+  expect(log).toHaveBeenCalledWith(expect.stringContaining('预览 · 0 个候选目录'))
+  expect(log).toHaveBeenCalledWith('跳过', '.', expect.stringContaining('未提交'))
 })

@@ -2,11 +2,12 @@ import { dirname } from 'node:path'
 import { approveCache, type Cache, inspect, prune, requireTerminal, warning } from './cache.js'
 import { config, positive } from './config.js'
 import { progress, size, total } from './format.js'
-import { type Artifact, projects } from './project.js'
-import { type Candidate, inside, scanRoot, verify } from './safety.js'
+import { checkSession, type Session } from './navigation.js'
+import { type ProjectReport, projects } from './project.js'
+import { type Candidate, inside, type Measured, scanRoot, verify } from './safety.js'
 import { type Failure, failure } from './walk.js'
 
-interface Suggestion extends Artifact {
+export interface Suggestion extends Measured {
   sources: string[]
   conflicts: string[]
 }
@@ -23,7 +24,7 @@ function overlaps(a: string, b: string) {
   return inside(a, b) || inside(b, a)
 }
 
-export function merge(items: (Artifact & { sources: string[] })[], cache?: Cache) {
+export function merge(items: (Measured & { sources: string[] })[], cache?: Cache) {
   const unique = new Map<string, Suggestion>()
   for (const item of items) {
     if (cache?.path && overlaps(cache.path, item.path)) continue
@@ -53,11 +54,13 @@ export function conflicting(items: Suggestion[]) {
   return items.some((item) => item.conflicts.some((other) => paths.has(other)))
 }
 
-async function select(items: Suggestion[]) {
+export async function reviewPlan(items: Suggestion[], interactive = false) {
   if (!items.length) return []
   const { checkbox, confirm } = await import('@inquirer/prompts')
   const selected = await checkbox({
-    message: 'Select directories to move to trash',
+    message: interactive
+      ? '勾选要移入回收站的目录（空格勾选，留空返回）'
+      : 'Select directories to move to trash',
     choices: items.map((item) => ({
       value: item,
       name:
@@ -68,13 +71,17 @@ async function select(items: Suggestion[]) {
     })),
     validate: (choices) =>
       conflicting(choices.map((choice) => choice.value))
-        ? 'Select either the parent or its children'
+        ? interactive
+          ? '父目录和子目录只能选择一项'
+          : 'Select either the parent or its children'
         : true,
   })
   if (!selected.length) return []
   for (const item of selected) console.log(JSON.stringify(item.path))
   return (await confirm({
-    message: `Move ${selected.length} directories (${size(total(selected))}) to trash?`,
+    message: interactive
+      ? `确认将以上 ${selected.length} 个目录（${size(total(selected))}）移入回收站？`
+      : `Move ${selected.length} directories (${size(total(selected))}) to trash?`,
     default: false,
   }))
     ? selected
@@ -82,18 +89,45 @@ async function select(items: Suggestion[]) {
 }
 
 type Move = typeof import('./cleaner.js').clean
-export async function executePlan(root: string, days: number, selected: Suggestion[], move?: Move) {
+export function executePlan(
+  root: string,
+  days: number,
+  selected: Suggestion[],
+  move?: Move,
+  session?: Session,
+) {
+  return executeReviewed(
+    root,
+    selected,
+    async () => {
+      const fresh = await projects(await scanRoot(root), days)
+      return {
+        candidates: fresh.items.filter((p) => p.state === 'idle').flatMap((p) => p.artifacts),
+        errors: fresh.errors,
+      }
+    },
+    session,
+    move,
+  )
+}
+
+export async function executeReviewed(
+  root: string,
+  selected: Suggestion[],
+  rescan: () => Promise<{ candidates: Measured[]; errors: Failure[] }>,
+  session?: Session,
+  move?: Move,
+) {
+  if (session && session.current.path !== root) throw new Error('清理范围已变化，请重新选择目录')
   if (conflicting(selected)) throw new Error('Overlapping directories selected')
   const errors: Failure[] = []
   const completed: Candidate[] = []
   if (selected.length) {
-    const fresh = await projects(await scanRoot(root), days)
+    if (session) await checkSession(session)
+    const fresh = await rescan()
+    if (session) await checkSession(session)
     errors.push(...fresh.errors)
-    const safe = new Map(
-      fresh.items
-        .filter((p) => p.state === 'idle')
-        .flatMap((p) => p.artifacts.map((item) => [item.path, item] as const)),
-    )
+    const safe = new Map(fresh.candidates.map((item) => [item.path, item]))
     const approved: Candidate[] = []
     for (const item of selected) {
       try {
@@ -113,6 +147,7 @@ export async function executePlan(root: string, days: number, selected: Suggesti
     }
     if (approved.length) {
       const action = move ?? (await import('./cleaner.js')).clean
+      if (session) await checkSession(session)
       const result = await action(root, approved, false)
       completed.push(...result.completed)
       errors.push(...result.errors)
@@ -121,17 +156,13 @@ export async function executePlan(root: string, days: number, selected: Suggesti
   return { completed, errors, processedBytes: total(completed), freedBytes: null }
 }
 
-export async function unified(input: string, flags: Flags) {
-  requireTerminal(flags)
-  const defaults = (await config('clean', flags.config)).clean
-  const age = flags.idle ?? defaults?.idle ?? '90d'
+export function idleDays(age: string) {
   const match = /^(\d+)d$/.exec(age)
   if (!match?.[1]) throw new Error('Expected --idle in days, e.g. 90d')
-  const days = positive(match[1])
-  const root = await scanRoot(input)
-  const scanning = progress('Scanning directories', !flags.json && !!process.stderr.isTTY)
-  const data = await projects(root, days, scanning).finally(() => scanning())
-  const cache = flags.cache ? await inspect(flags.cache) : undefined
+  return positive(match[1])
+}
+
+export function suggestions(data: ProjectReport, cache?: Cache) {
   const idle = data.items.filter((p) => p.state === 'idle')
   const plan = merge(
     idle.flatMap((p) =>
@@ -139,6 +170,19 @@ export async function unified(input: string, flags: Flags) {
     ),
     cache,
   )
+  return { idle, plan }
+}
+
+export async function unified(input: string, flags: Flags) {
+  requireTerminal(flags)
+  const defaults = (await config('clean', flags.config)).clean
+  const age = flags.idle ?? defaults?.idle ?? '90d'
+  const days = idleDays(age)
+  const root = await scanRoot(input)
+  const scanning = progress('Scanning directories', !flags.json && !!process.stderr.isTTY)
+  const data = await projects(root, days, scanning).finally(() => scanning())
+  const cache = flags.cache ? await inspect(flags.cache) : undefined
+  const { idle, plan } = suggestions(data, cache)
   const errors = [...data.errors]
   if (cache && !cache.operation)
     errors.push({ path: cache.path ?? cache.tool, message: cache.reason })
@@ -161,7 +205,7 @@ export async function unified(input: string, flags: Flags) {
     if (cache?.operation) console.log(JSON.stringify(cache.path), warning)
     if (!flags.apply) console.log('Preview only. Use --apply to select and confirm.')
   }
-  const selected = flags.apply ? await select(plan.items) : []
+  const selected = flags.apply ? await reviewPlan(plan.items) : []
   const maintain = flags.apply && cache?.operation && (await approveCache(cache))
   const result = await executePlan(root, days, selected)
   errors.push(...result.errors)

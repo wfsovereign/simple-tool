@@ -2,6 +2,7 @@ import { basename, relative, sep } from 'node:path'
 import { styleText } from 'node:util'
 import { positive } from './config.js'
 import { size, total } from './format.js'
+import { checkSession, navigate, navigation, type Session } from './navigation.js'
 import type { Project, ProjectReport } from './project.js'
 import { scanRoot } from './safety.js'
 
@@ -28,7 +29,7 @@ function age(p: Project, now: number) {
   return days ? `${String(days).padStart(5)} 天前` : '      今天'
 }
 
-function explain(p: Project, days: number) {
+export function explain(p: Project, days: number) {
   if (p.state === 'dirty') return '有未提交的改动，不建议清理。'
   if (p.state === 'active') return `最近 ${days} 天内有提交或源码更新，不建议清理。`
   if (p.state === 'idle') return `工作区干净，提交和源码修改均已超过 ${days} 天。`
@@ -136,9 +137,10 @@ async function pickDetails(data: ProjectReport, visible: Project[]) {
   }
 }
 
-async function cleanup(data: ProjectReport, eligible: Project[]) {
+async function cleanup(data: ProjectReport, eligible: Project[], session?: Session) {
   const { checkbox, confirm } = await import('@inquirer/prompts')
   const { executePlan, merge } = await import('./clean.js')
+  if (session) await checkSession(session)
   const root = await scanRoot(data.root).catch(() => null)
   if (!root) {
     console.log('当前扫描根目录受保护或无法访问，请从具体的项目目录重新运行。')
@@ -168,7 +170,8 @@ async function cleanup(data: ProjectReport, eligible: Project[]) {
     return
   }
   console.log('正在复核项目状态和目录变化…')
-  const result = await executePlan(root, data.days, plan.items)
+  if (session) await checkSession(session)
+  const result = await executePlan(root, data.days, plan.items, undefined, session)
   for (const item of result.completed) console.log('已移入回收站', JSON.stringify(item.path))
   for (const error of result.errors) console.error('未处理', JSON.stringify(error))
   console.log(
@@ -181,7 +184,7 @@ interface ViewOptions {
   sort: string
   idleOnly: boolean
   interactive: boolean
-  fromMenu: boolean
+  session?: Session
 }
 
 export async function showProjects(
@@ -204,6 +207,10 @@ export async function showProjects(
     summary(data)
     if (!all.length) {
       console.log('未发现 Git、Node.js 或 Gradle 项目。请从项目所在目录运行 space project。')
+      if (options.session) {
+        const { select } = await import('@inquirer/prompts')
+        navigate(options.session, await select({ message: '项目空间分析', choices: navigation }))
+      }
       return failed || data.errors.length ? 1 : 0
     }
     const rows = visible.slice(offset, offset + limit)
@@ -234,10 +241,11 @@ export async function showProjects(
         },
         { name: '修改闲置天数', value: 'days' },
         { name: '重新扫描', value: 'refresh' },
-        { name: options.fromMenu ? '返回主菜单' : '退出项目分析', value: 'back' },
+        ...(options.session ? navigation : [{ name: '退出项目分析', value: 'back' }]),
       ],
     })
-    if (action === 'back') return failed || data.errors.length ? 1 : 0
+    if (action === 'back' || (options.session && navigate(options.session, action)))
+      return failed || data.errors.length ? 1 : 0
     if (action === 'next' || action === 'prev') {
       offset += action === 'next' ? limit : -limit
       continue
@@ -263,7 +271,7 @@ export async function showProjects(
       const days = positive(text.trim())
       if (days !== data.days) data = await scan(days)
     } else if (action === 'clean') {
-      const result = await cleanup(data, eligible)
+      const result = await cleanup(data, eligible, options.session)
       if (!result) continue
       if (result.errors.length) failed = true
       data = await scan(data.days)

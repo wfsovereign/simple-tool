@@ -16,38 +16,16 @@ function common(command: Command) {
     .option('--json', 'machine-readable report (dd previews unless --yes is passed)')
 }
 
-async function menu() {
-  const { select } = await import('@inquirer/prompts')
-  return select({
-    message: 'Space  ·  选择当前目录的操作',
-    choices: [
-      { name: '分析磁盘占用    space du', value: 'du' },
-      { name: '清理指定目录    space dd', value: 'dd' },
-      { name: '项目空间分析    space project', value: 'project' },
-      { name: '检查共享缓存    space cache list', value: 'cache list' },
-      { name: '预览清理计划    space clean', value: 'clean' },
-      { name: '退出', value: 'exit' },
-    ],
-  })
-}
-
 export async function run(args: string[]) {
   if (args.length || !process.stdin.isTTY || !process.stdout.isTTY) return runCommand(args)
   try {
-    while (true) {
-      const choice = await menu()
-      if (choice === 'exit') return 0
-      const status = await runCommand(choice.split(' '), true)
-      if (status === 130) return status
-      console.log()
-    }
+    return await (await import('./session.js')).startSession()
   } catch (error) {
     return reportError(error, false)
   }
 }
 
-// Give each selection a fresh parser so options never carry over between actions.
-async function runCommand(args: string[], fromMenu = false) {
+async function runCommand(args: string[]) {
   const json = args.includes('--json')
   let status = 0
   try {
@@ -119,7 +97,7 @@ async function runCommand(args: string[], fromMenu = false) {
         .option('--config <file>', '指定配置文件', argument)
         .option('--json', '输出 JSON，不进入交互模式')
         .action(async (path, flags) => {
-          status = await (await import('./project.js')).project(path, mode, flags, fromMenu)
+          status = await (await import('./project.js')).project(path, mode, flags)
         })
     }
     const caches = program

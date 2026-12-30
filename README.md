@@ -4,7 +4,7 @@
 
 | 命令            | 当前源码功能                                         |
 | --------------- | ---------------------------------------------------- |
-| `space`         | 终端交互菜单，非交互时显示帮助                       |
+| `space`         | 浏览子目录，连续分析或复核清理，非交互时显示帮助     |
 | `space du`      | 只读目录大小排行、空间占比、深度与大小筛选           |
 | `space dd`      | 按名称预览和清理目录，默认移入回收站                 |
 | `space project` | 按项目查看产物占用、筛选闲置项目并复核清理目录       |
@@ -23,6 +23,7 @@ npm 上的 1.0.0 提供 `du` 和 `dd`。新增三个命令已纳入同一份 min
 pnpm install --frozen-lockfile
 pnpm run build
 node packages/cli/bin/space --help
+node packages/cli/bin/space
 node packages/cli/bin/space du . --depth 2 --top 10
 node packages/cli/bin/space dd . --dry-run
 node packages/cli/bin/space project .
@@ -43,6 +44,7 @@ npm install -g "$sandbox"/wfsovereign-space-*.tgz --registry=https://registry.np
 
 ## 开发与验证
 
+- [session.ts](packages/cli/src/session.ts) 串联目录选择、操作和结果页。[browser.ts](packages/cli/src/browser.ts) 按层读取目录，[navigation.ts](packages/cli/src/navigation.ts) 保存路径并复核目录身份。
 - [cli.ts](packages/cli/src/cli.ts) 注册子命令，按需加载实现。新功能优先放入 `packages/cli/src`，通过 TypeScript 编译为 ESM。仅在出现独立复用需求时增加内部包，保持对外发布单包。
 - [walk.ts](packages/cli/src/walk.ts) 负责流式遍历和自底向上统计。[du.ts](packages/cli/src/du.ts) 提供只读分析。[dd.ts](packages/cli/src/dd.ts) 负责发现、确认和执行。清理保护集中在 [safety.ts](packages/cli/src/safety.ts)。
 - [project.ts](packages/cli/src/project.ts) 提供工作区和活动证据。[cache.ts](packages/cli/src/cache.ts) 负责只读检查和专用维护。[clean.ts](packages/cli/src/clean.ts) 生成、复核并执行计划。

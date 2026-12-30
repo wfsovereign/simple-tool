@@ -3,7 +3,8 @@ import { basename, dirname, join, relative } from 'node:path'
 import { promisify } from 'node:util'
 import { config } from './config.js'
 import { progress, total } from './format.js'
-import { type Candidate, inside, resolveDirectory } from './safety.js'
+import { checkSession, type Session } from './navigation.js'
+import { inside, type Measured, resolveDirectory } from './safety.js'
 import { type Progress, walk } from './walk.js'
 
 const markers = new Map([
@@ -28,9 +29,6 @@ const excluded = new Set([
   'target',
   'vendor',
 ])
-export interface Artifact extends Candidate {
-  latestChangeNs: bigint
-}
 type State = 'idle' | 'active' | 'dirty' | 'unknown'
 interface Module {
   path: string
@@ -44,8 +42,8 @@ export interface Project extends Module {
   sourceMs: number | null
   dirty: boolean | null
   bytes: number
-  outputs: Artifact[]
-  artifacts: Artifact[]
+  outputs: Measured[]
+  artifacts: Measured[]
 }
 
 const execute = promisify(execFile)
@@ -142,7 +140,7 @@ export async function projects(input: string, days: number, onVisit?: Progress) 
   const cutoff = Date.now() - days * 86400000
   const found = new Map<string, Set<string>>()
   const times = new Map<string, number>()
-  const generated = new Map<string, Artifact>()
+  const generated = new Map<string, Measured>()
   const protectedTrees = new Set<string>()
   const summary = await walk(root, {
     rootMode: 'search',
@@ -235,13 +233,14 @@ export async function project(
   input: string,
   mode: string,
   flags: { days?: number; sort?: string; json?: boolean; config?: string },
-  fromMenu = false,
+  session?: Session,
 ) {
   const defaults = (await config('project', flags.config)).project
   const days = flags.days ?? defaults?.days ?? 90
   const sort = flags.sort ?? defaults?.sort ?? (mode === 'overview' ? 'size' : 'name')
   if (!['name', 'size'].includes(sort)) throw new Error('Invalid --sort')
   const scan = async (threshold: number) => {
+    if (session) await checkSession(session)
     const scanning = progress('正在扫描目录', !flags.json && !!process.stderr.isTTY)
     return projects(input, threshold, scanning).finally(() => scanning())
   }
@@ -265,7 +264,7 @@ export async function project(
     {
       sort,
       idleOnly: mode === 'idle',
-      fromMenu,
+      session,
       interactive: mode === 'overview' && !!process.stdin.isTTY && !!process.stdout.isTTY,
     },
     scan,
