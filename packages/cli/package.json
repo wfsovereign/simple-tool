@@ -1,10 +1,10 @@
 {
-  "name": "wf-delete-dir-cli",
-  "version": "2.0.0",
-  "description": "Preview and clean dependency and build directories by exact name",
+  "name": "@wfsovereign/space",
+  "version": "1.0.0",
+  "description": "Inspect disk usage and clean project directories safely from one CLI",
   "type": "module",
   "bin": {
-    "wf-dd": "bin/wf-dd"
+    "space": "bin/space"
   },
   "files": [
     "bin",
@@ -19,14 +19,14 @@
   "license": "ISC",
   "keywords": [
     "cli",
+    "disk-usage",
     "cleanup",
-    "node_modules",
-    "disk-space"
+    "node_modules"
   ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/wfsovereign/simple-tool.git",
-    "directory": "packages/delete-dir"
+    "directory": "packages/cli"
   },
   "engines": {
     "node": ">=22.18.0"

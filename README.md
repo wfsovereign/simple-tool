@@ -1,51 +1,58 @@
-# Simple Tools
+# Space
 
-个人开发者命令行工具集，使用 pnpm Workspace 管理依赖，Changesets 管理各包的独立版本与发布记录。
+一个面向开发者的本地磁盘工具，使用 TypeScript、Node.js 和 pnpm Workspace 开发。所有子命令随 **`@wfsovereign/space`** 一起发布，共用 `space` 入口、用户配置和版本号。
 
-| 工具                                   | npm 包            | 用途                                   |
-| -------------------------------------- | ----------------- | -------------------------------------- |
-| [wf-dd](packages/delete-dir/README.md) | wf-delete-dir-cli | 按目录名扫描、预览并清理依赖和构建产物 |
+| 命令            | 当前源码功能                                         |
+| --------------- | ---------------------------------------------------- |
+| `space`         | 终端交互菜单，非交互时显示帮助                       |
+| `space du`      | 只读目录大小排行、空间占比、深度与大小筛选           |
+| `space dd`      | 按名称预览和清理目录，默认移入回收站                 |
+| `space project` | 按项目查看产物占用、筛选闲置项目并复核清理目录       |
+| `space cache`   | 检查 npm、pnpm、Gradle 共享缓存，按需维护 pnpm store |
+| `space clean`   | 预览闲置项目的产物，选择并复核后再移入回收站         |
 
-参见[工具集路线图](ROADMAP.md)，了解下一步的空间分析、闲置项目识别、缓存管理和统一清理计划。
+npm 上的 1.0.0 提供 `du` 和 `dd`。新增三个命令已纳入同一份 minor Changeset，可通过下方源码或本地打包方式使用。
 
-## 本地开发
+[使用说明与配置](packages/cli/README.md) · [路线图](ROADMAP.md) · [变更记录](packages/cli/CHANGELOG.md)
 
-使用 Node.js 22.18+ 和根目录 `packageManager` 指定的 pnpm 11.15.1。依赖从 npm 官方仓库安装。
+## 从源码运行
+
+使用 Node.js 22.18+ 和 pnpm 11.15.1。在仓库根目录执行以下命令。
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm run build
-node packages/delete-dir/bin/wf-dd --help
-node packages/delete-dir/bin/wf-dd . --dry-run
+node packages/cli/bin/space --help
+node packages/cli/bin/space du . --depth 2 --top 10
+node packages/cli/bin/space dd . --dry-run
+node packages/cli/bin/space project .
+node packages/cli/bin/space project list . --json
+node packages/cli/bin/space cache list
+node packages/cli/bin/space clean . --idle 90d --dry-run
 ```
 
-| 命令                                   | 检查内容                                                                         |
-| -------------------------------------- | -------------------------------------------------------------------------------- |
-| `pnpm run check`                       | Biome 和 TypeScript                                                              |
-| `pnpm test`                            | 先编译，再运行 Vitest，包含从 CLI 入口启动的集成测试                             |
-| `pnpm run bench`                       | 临时生成 100 个项目和 2,000 个文件，预热一次，输出五轮扫描的耗时中位数并检查结果 |
-| `pnpm --filter wf-delete-dir-cli pack` | 构建并生成本地 npm 包                                                            |
-| `pnpm changeset status --verbose`      | 预览待发版本和对应的变更说明                                                     |
+发布前可使用本地压缩包安装。若 `space` 已指向其他程序，先确认命令归属，避免覆盖。使用非官方 npm 镜像时可针对本次安装指定官方源。
 
-比较性能时请使用相同的机器、运行时和文件系统。基准只统计扫描耗时，CI 不设置跨机器的耗时阈值。测试仅清理临时数据，通过替身模拟系统回收站。
+```sh
+sandbox=$(mktemp -d)
+pnpm --filter @wfsovereign/space pack --pack-destination "$sandbox"
+npm install -g "$sandbox"/wfsovereign-space-*.tgz --registry=https://registry.npmjs.org/
+```
 
-## 增加工具
+旧版 `wf-delete-dir-cli@2.0.0` 继续提供 `wf-dd`，无需卸载。新包只注册 `space`。[旧版变更记录](docs/wf-delete-dir-cli-CHANGELOG.md)已单独保留。
 
-1. 在 `packages/<tool>` 下添加独立的 `package.json`、源码、测试和 README。内部包设置 `private: true`。
-2. 复用根目录 TypeScript 配置，提供 `build`、`typecheck` 脚本。CLI 用 `bin` 注册可执行入口，在 `files` 中明确列出发布内容。内部依赖使用 `workspace:*`。
-3. 运行 `pnpm install` 更新锁文件，运行检查和测试，给新工具增加打包验证，并更新顶部工具表。
+## 开发与验证
 
-## 版本与发布
+- [cli.ts](packages/cli/src/cli.ts) 注册子命令，按需加载实现。新功能优先放入 `packages/cli/src`，通过 TypeScript 编译为 ESM。仅在出现独立复用需求时增加内部包，保持对外发布单包。
+- [walk.ts](packages/cli/src/walk.ts) 负责流式遍历和自底向上统计。[du.ts](packages/cli/src/du.ts) 提供只读分析。[dd.ts](packages/cli/src/dd.ts) 负责发现、确认和执行。清理保护集中在 [safety.ts](packages/cli/src/safety.ts)。
+- [project.ts](packages/cli/src/project.ts) 提供工作区和活动证据。[cache.ts](packages/cli/src/cache.ts) 负责只读检查和专用维护。[clean.ts](packages/cli/src/clean.ts) 生成、复核并执行计划。
+- `pnpm run check` 执行 Biome 和 TypeScript 检查。`pnpm test` 构建后运行 Vitest。真实删除仅使用临时数据，单元测试用替身模拟回收站。
+- `pnpm run bench` 测量启动、2,000 文件的进程内扫描和完整 du 命令。`pnpm run bench --large` 额外创建两组各 10 万个空文件，依次测试分散和集中场景。每组预热一次，记录五轮中位数，CLI 同时记录峰值 RSS。仅在同机同条件下比较。
 
-- 修改公开功能时运行 `pnpm changeset`，选择受影响的包和版本级别，用面向用户的语言记录变化。把生成的 `.changeset/*.md` 与源码一起提交。修复用 patch，兼容的新增功能用 minor，破坏兼容的变化用 major。
-- PR 由 [CI](.github/workflows/ci.yml) 在 Linux、macOS、Windows 上检查、测试并打包。推送到 `master` 时，[Release](.github/workflows/release.yml) 复用同一组检查，全部通过后由 Changesets 创建或更新版本 PR。
-- 审核版本 PR 中的版本号和 CHANGELOG。合并后，若没有待处理的 changeset，工作流会运行 `pnpm run release`，构建并将尚未发布的版本推送到 npm。**该命令会真实发布**。本地日常开发只需查看 status。
-- 仅在手动接管版本 PR 时运行 `pnpm run version-packages`，它会消费待发布的说明并修改版本文件。工作流也支持在 `master` 上手动重试。
+## 发布
 
-### 首次启用自动发布
+初始版本为 `@wfsovereign/space@1.0.0`。后续公开改动运行 `pnpm changeset`，选择这个包并编写用户可读的说明。用 `pnpm changeset status --verbose` 预览计划。各子命令不单独发版。
 
-1. 在 GitHub 仓库 Settings → Actions → General 中允许 GitHub Actions 创建 PR。
-2. 在 npm 包设置中添加 [Trusted Publisher](https://docs.npmjs.com/trusted-publishers/)，选择 GitHub Actions，填写仓库 `wfsovereign/simple-tool` 和文件名 `release.yml`，允许发布。工作流通过 OIDC 获取短期凭据。仓库迁移后同步修改 npm 设置及包的 repository 信息。
-3. 新包若还没有对应的 npm 项目，先由维护者核对包名和归属，完成首次发布并配置可信发布，再交给自动化流程。
+[CI](.github/workflows/ci.yml) 在 Linux、macOS 和 Windows 上检查、测试、打包并验证独立安装。Linux 额外使用隔离的回收站测试。[Release](.github/workflows/release.yml) 在推送到 `master` 后复用 CI，再由 Changesets 创建版本 PR，或在没有待处理说明时调用 `pnpm run release` 发布尚未上线的版本。该命令会真实发布。
 
-[Changesets 使用说明](https://github.com/changesets/changesets) · [Changesets Action v1](https://github.com/changesets/action/tree/maintenance/v1)
+首次发包前核对账号作用域和公开访问权限。自动发布需在 GitHub 允许 Actions 创建 PR，并为新包单独配置 [npm Trusted Publisher](https://docs.npmjs.com/trusted-publishers/)，仓库为 `wfsovereign/simple-tool`，文件名为 `release.yml`。旧包设置不会自动迁移。

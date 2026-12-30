@@ -30,19 +30,34 @@ jobs:
       - run: pnpm test
       - run: pnpm run bench
         if: matrix.os == 'ubuntu-latest' && matrix.node == '24.x'
-      - run: pnpm --filter wf-delete-dir-cli pack --pack-destination "${{ runner.temp }}"
-      - name: Install the tarball and verify trash recovery in an isolated XDG directory
-        if: matrix.os == 'ubuntu-latest' && matrix.node == '24.x'
+      - run: pnpm --filter "@wfsovereign/space" pack --pack-destination .
+      - name: Check installed commands
         shell: bash
         run: |
+          tarball=("$PWD"/wfsovereign-space-*.tgz)
           sandbox=$(mktemp -d)
           cd "$sandbox"
-          npm install --prefix "$sandbox" --ignore-scripts --no-audit --no-fund "$RUNNER_TEMP"/wf-delete-dir-cli-*.tgz
-          export HOME="$sandbox/home" XDG_DATA_HOME="$sandbox/data"
-          mkdir -p "$HOME" project/node_modules
-          echo fixture > project/node_modules/marker
-          ./node_modules/.bin/wf-dd project --json
+          npm install --prefix "$sandbox" --ignore-scripts --no-audit --no-fund "${tarball[0]}"
+          mkdir -p project/node_modules
+          printf fixture > project/node_modules/marker
+          ./node_modules/.bin/space --version
+          ./node_modules/.bin/space du project --json > usage.json
+          ./node_modules/.bin/space dd project --json > preview.json
+          node -e "require('node:assert/strict').equal(require('./usage.json').bytes, 7)"
+          node -e "require('node:assert/strict').equal(require('./preview.json').matched, 1)"
+          printf '{}' > project/package.json
+          ./node_modules/.bin/space project list project --json > projects.json
+          ./node_modules/.bin/space clean project --idle 90d --dry-run --json > clean.json
+          mkdir -p gradle/caches/modules-2
+          GRADLE_USER_HOME="$PWD/gradle" ./node_modules/.bin/space cache inspect gradle --json > cache.json
+          node -e "require('node:assert/strict').equal(require('./projects.json').items[0].state, 'unknown')"
+          node -e "require('node:assert/strict').equal(require('./clean.json').items.length, 0)"
+          node -e "require('node:assert/strict').equal(require('./cache.json').items[0].state, 'available')"
           test -f project/node_modules/marker
-          ./node_modules/.bin/wf-dd project --yes
-          test ! -d project/node_modules
-          grep -qx fixture "$XDG_DATA_HOME"/Trash/files/*/marker
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            export HOME="$sandbox/home" XDG_DATA_HOME="$sandbox/data"
+            mkdir -p "$HOME"
+            ./node_modules/.bin/space dd project --yes
+            test ! -d project/node_modules
+            grep -qx fixture "$XDG_DATA_HOME"/Trash/files/*/marker
+          fi

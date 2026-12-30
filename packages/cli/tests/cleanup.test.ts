@@ -7,17 +7,23 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { clean } from '../src/cleaner.js'
 import { names, parseOptions, settings } from '../src/options.js'
+import { askNames } from '../src/prompts.js'
 import { scanRoot } from '../src/safety.js'
 import { scan } from '../src/scanner.js'
 
 const trash = vi.hoisted(() => vi.fn())
 vi.mock('trash', () => ({ default: trash }))
+vi.mock('@inquirer/prompts', () => ({
+  input: async (options: { default: string }) => options.default,
+}))
 let root: string
 beforeEach(async () => {
-  root = await realpath(await mkdtemp(join(tmpdir(), 'wf-dd-test-')))
+  root = await realpath(await mkdtemp(join(tmpdir(), 'space-dd-test-')))
+  vi.stubEnv('XDG_CONFIG_HOME', root)
   trash.mockReset()
 })
 afterEach(async () => {
+  vi.unstubAllEnvs()
   await rm(root, { recursive: true, force: true })
 })
 
@@ -33,8 +39,12 @@ async function find(flags = {}) {
 }
 
 function cli(...args: string[]) {
-  const bin = fileURLToPath(new URL('../bin/wf-dd', import.meta.url))
-  return spawnSync(process.execPath, [bin, root, ...args], { encoding: 'utf8', timeout: 10000 })
+  const bin = fileURLToPath(new URL('../bin/space', import.meta.url))
+  return spawnSync(process.execPath, [bin, 'dd', root, ...args], {
+    encoding: 'utf8',
+    timeout: 10000,
+    env: { ...process.env, XDG_CONFIG_HOME: root },
+  })
 }
 
 it.each(['', ' , ', '..', '.', '/usr', 'a\\b', '.git', '*'])(
@@ -64,6 +74,24 @@ it('allows explicit hidden targets and default-excluded names but respects expli
   await dir('.cache')
   expect((await find({ target: 'dist,.cache' })).candidates).toHaveLength(2)
   expect((await find({ target: 'dist', exclude: 'dist' })).candidates).toHaveLength(0)
+})
+
+it('keeps user exclusions when accepting interactive defaults after a preview', async () => {
+  await dir('build')
+  await dir('dist')
+  await dir('space')
+  await writeFile(
+    join(root, 'space/config.json'),
+    JSON.stringify({
+      dd: { target: 'build,dist', exclude: 'build' },
+    }),
+  )
+  const input = await settings({})
+  const preview = await scan(root, parseOptions(input))
+  const accepted = await askNames(input.target, input.exclude)
+  const interactive = await scan(root, parseOptions({ ...input, ...accepted }))
+  expect(interactive.candidates).toEqual(preview.candidates)
+  expect(interactive.candidates).toMatchObject([{ path: join(root, 'dist') }])
 })
 
 it('filters by latest modification, counts logical bytes and sorts', async () => {

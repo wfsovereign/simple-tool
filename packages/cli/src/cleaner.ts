@@ -1,7 +1,7 @@
 import { lstat, rm } from 'node:fs/promises'
 import trash from 'trash'
 import { type Candidate, verify } from './safety.js'
-import { type Failure, failure } from './scanner.js'
+import { type Failure, failure } from './walk.js'
 
 async function moveToTrash(path: string) {
   await trash(path, { glob: false })

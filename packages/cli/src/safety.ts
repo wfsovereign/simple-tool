@@ -2,7 +2,7 @@ import { lstat, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, parse, relative, resolve, sep } from 'node:path'
 
-function inside(parent: string, child: string) {
+export function inside(parent: string, child: string) {
   const rel = relative(parent, child)
   return rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)
 }
@@ -14,10 +14,15 @@ const protectedPaths =
       )
     : ['/bin', '/boot', '/dev', '/etc', '/proc', '/sbin', '/sys', '/System', '/usr', '/private/etc']
 
-export async function scanRoot(input: string) {
+export async function resolveDirectory(input: string) {
+  if (!input.trim()) throw new Error('Empty scan path')
   const path = resolve(input)
   if (!(await lstat(path)).isDirectory()) throw new Error(`Expected a non-link directory: ${path}`)
-  const root = await realpath(path)
+  return realpath(path)
+}
+
+export async function scanRoot(input: string) {
+  const root = await resolveDirectory(input)
   const home = await realpath(homedir()).catch(() => resolve(homedir()))
   if (
     root === parse(root).root ||
