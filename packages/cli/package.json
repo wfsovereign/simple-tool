@@ -1,6 +1,6 @@
 {
   "name": "@wfsovereign/space",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "Inspect disk usage and clean project directories safely from one CLI",
   "type": "module",
   "bin": {

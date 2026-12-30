@@ -11,7 +11,7 @@
 | `space cache`   | 检查 npm、pnpm、Gradle 共享缓存，按需维护 pnpm store |
 | `space clean`   | 预览闲置项目的产物，选择并复核后再移入回收站         |
 
-npm 上的 1.0.0 提供 `du` 和 `dd`。新增三个命令已纳入同一份 minor Changeset，可通过下方源码或本地打包方式使用。
+从 1.2.0 起，`space` 支持多目录连续操作，包含 `project`、`cache` 和 `clean`。使用 Node.js 22.18+，运行 `npm install -g @wfsovereign/space@1.2.0 --registry=https://registry.npmjs.org/` 安装。
 
 [使用说明与配置](packages/cli/README.md) · [路线图](ROADMAP.md) · [变更记录](packages/cli/CHANGELOG.md)
 
